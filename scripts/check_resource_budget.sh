@@ -52,16 +52,10 @@ if [[ ! -f "$WASM" ]]; then
   exit 1
 fi
 
-# Read the baseline file exactly once here, before any per-entry work, so that
-# repeated cost comparisons in the Rust harness do not each trigger a fresh
-# disk read and TOML parse (fix for issue #445). The path is still passed via
-# the environment variable; the Rust code reads it once on startup.
-if [[ -f "$BASELINE" ]]; then
-  BASELINE_CONTENT="$(cat "$BASELINE")"
-  BASELINE_SIZE="${#BASELINE_CONTENT}"
-  echo "baseline: $BASELINE ($BASELINE_SIZE bytes)"
-else
-  echo "baseline: $BASELINE (not found — will create on --update)"
+if [[ ! -f "$BASELINE" ]]; then
+  echo "ERROR: resource baseline not found at:" >&2
+  echo "  $BASELINE" >&2
+  exit 1
 fi
 
 export SYNAPSE_RESOURCE_GATE=1
@@ -77,9 +71,20 @@ echo "rustc: $(rustc --version)"
 echo "wasm:  $WASM ($WASM_BYTES bytes, sha256 $WASM_HASH)"
 
 set +e
-cargo test --lib -- --nocapture --exact bench_resources::resource_gate_release_wasm
+OUTPUT="$(cargo test --lib -- --nocapture --exact bench_resources::resource_gate_release_wasm 2>&1)"
 STATUS=$?
 set -e
+printf '%s\n' "$OUTPUT"
+
+# Surface malformed baseline lines reported by parse_baseline (#418). The
+# parser emits `PARSE ERROR` findings for lines it cannot interpret; a baseline
+# that was never fully parsed must never let the gate pass silently.
+if printf '%s\n' "$OUTPUT" | grep -q 'PARSE ERROR'; then
+  echo "" >&2
+  echo "ERROR: resource baseline $BASELINE contains malformed lines:" >&2
+  printf '%s\n' "$OUTPUT" | grep 'PARSE ERROR' >&2
+  exit 1
+fi
 
 if [[ "$EXPECT_FAIL" -eq 1 ]]; then
   if [[ "$STATUS" -ne 0 ]]; then
