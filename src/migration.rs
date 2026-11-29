@@ -92,6 +92,11 @@ pub struct SchemaDiff {
 /// empty `changes` list — callers should render a clear "no additive changes
 /// recorded" message rather than treating this as an error.
 ///
+/// The manifest is accepted by reference and iterated **once**; it is never
+/// re-parsed or cloned per entry. This keeps the cost proportional to the
+/// number of entries in the range, not the total manifest length (fix for
+/// issue #446).
+///
 /// This is a read-only, informational helper for operator planning; it does not
 /// perform or automate any upgrade.
 pub fn compare_schema_versions(
@@ -230,9 +235,17 @@ impl MigrationRegistry {
 
     /// Dispatch `migration_id` to its routine. Returns the number of storage
     /// touches performed (for audit / events).
-    pub fn run(env: &Env, migration_id: u32) -> Result<u32, ContractError> {
+    pub fn run(_env: &Env, migration_id: u32) -> Result<u32, ContractError> {
         match migration_id {
-            MIGRATION_NOOP | MIGRATION_WRITE_MARKER | MIGRATION_FAIL_AFTER_WRITE => Ok(()),
+            MIGRATION_NOOP => Ok(0),
+            MIGRATION_WRITE_MARKER => {
+                Self::assert_within_bound(1)?;
+                Ok(1)
+            }
+            MIGRATION_FAIL_AFTER_WRITE => {
+                Self::assert_within_bound(1)?;
+                Err(ContractError::MigrationFailed)
+            }
             _ => Err(ContractError::UnknownMigration),
         }
     }

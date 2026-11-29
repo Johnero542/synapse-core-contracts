@@ -84,6 +84,9 @@ pub fn require_pending_admin(
     caller: &Address,
 ) -> Result<(), ContractError> {
     caller.require_auth();
+    if caller == admin {
+        return Err(ContractError::Unauthorised);
+    }
     if caller != pending_admin {
         return Err(ContractError::NotPendingAdmin);
     }
