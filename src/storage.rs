@@ -507,4 +507,72 @@ mod tests {
         assert_eq!((stored.packed >> RETRY_SHIFT) & RETRY_MASK, 0xF);
         assert_eq!(unpack(&stored).retry_count, 0xF);
     }
+
+    // ── TreasuryConfig::new validation (issue #451) ──────────────────────
+
+    #[test]
+    fn treasury_config_new_accepts_valid_config() {
+        let env = Env::default();
+        let a = Address::generate(&env);
+        let b = Address::generate(&env);
+        let cfg = TreasuryConfig::new(a.clone(), b.clone(), 1_000)
+            .expect("valid config should succeed");
+        assert_eq!(cfg.party_a, a);
+        assert_eq!(cfg.party_b, b);
+        assert_eq!(cfg.epoch_cap, 1_000);
+    }
+
+    #[test]
+    fn treasury_config_new_rejects_zero_epoch_cap() {
+        let env = Env::default();
+        let a = Address::generate(&env);
+        let b = Address::generate(&env);
+        assert_eq!(
+            TreasuryConfig::new(a, b, 0),
+            Err(InvalidTreasuryConfig::EpochCapNotPositive),
+        );
+    }
+
+    #[test]
+    fn treasury_config_new_rejects_negative_epoch_cap() {
+        let env = Env::default();
+        let a = Address::generate(&env);
+        let b = Address::generate(&env);
+        assert_eq!(
+            TreasuryConfig::new(a, b, -1),
+            Err(InvalidTreasuryConfig::EpochCapNotPositive),
+        );
+    }
+
+    #[test]
+    fn treasury_config_new_rejects_identical_parties() {
+        let env = Env::default();
+        let a = Address::generate(&env);
+        assert_eq!(
+            TreasuryConfig::new(a.clone(), a, 1_000),
+            Err(InvalidTreasuryConfig::PartiesNotDistinct),
+        );
+    }
+
+    // ── PendingWithdrawal requester field (issue #452) ───────────────────
+
+    #[test]
+    fn pending_withdrawal_round_trips_requester_field() {
+        let env = Env::default();
+        let requester = Address::generate(&env);
+        let proposer = Address::generate(&env);
+        let destination = Address::generate(&env);
+        let withdrawal = PendingWithdrawal {
+            amount: 42_000,
+            destination: destination.clone(),
+            proposer: proposer.clone(),
+            requester: requester.clone(),
+        };
+        set_pending_withdrawal(&env, 0, &withdrawal);
+        let loaded = pending_withdrawal(&env, 0).expect("should be stored");
+        assert_eq!(loaded.amount, 42_000);
+        assert_eq!(loaded.destination, destination);
+        assert_eq!(loaded.proposer, proposer);
+        assert_eq!(loaded.requester, requester);
+    }
 }
